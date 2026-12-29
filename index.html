@@ -224,6 +224,7 @@
     let maintenanceCarts = [];
     const retryBtnRect = { x: W / 2 - 150, y: H / 2 + 46, w: 130, h: 34 };
     const nextLevelBtnRect = { x: W / 2 + 10, y: H / 2 + 46, w: 150, h: 34 };
+    const boostBtnRect = { x: 24, y: 495, w: 165, h: 36 };
 
     function makeJunctions(lvl) {
       if (lvl >= 4) {
@@ -256,6 +257,8 @@
       activeJunction: -1,
       progress: 0,
       angle: 0,
+      boostAvailable: true,
+      boostTimer: 0,
       finished: false,
       finishTime: 0
     };
@@ -265,6 +268,8 @@
       y: 385,
       speed: 126, // Steady rival pace: Blue wins if it takes at least 1-2 short junctions
       angle: 0,
+      boostAvailable: true,
+      boostTimer: 0,
       finished: false,
       finishTime: 0
     };
@@ -313,6 +318,8 @@
       blueTrain.activeJunction = -1;
       blueTrain.progress = 0;
       blueTrain.angle = 0;
+      blueTrain.boostAvailable = true;
+      blueTrain.boostTimer = 0;
       blueTrain.finished = false;
       blueTrain.finishTime = 0;
 
@@ -357,13 +364,22 @@
       }
     }
 
-    // Input: Keyboard (keys 1, 2, 3, 4, R)
+    function activateBoost() {
+      if (raceState !== "running" || !blueTrain.boostAvailable) return;
+      blueTrain.boostAvailable = false;
+      blueTrain.boostTimer = 3.0;
+    }
+
+    // Input: Keyboard (keys 1, 2, 3, 4, Space, R)
     window.addEventListener("keydown", (e) => {
       if (e.key === "1") toggleJunction(0);
       else if (e.key === "2") toggleJunction(1);
       else if (e.key === "3") toggleJunction(2);
       else if (e.key === "4") toggleJunction(3);
-      else if (e.key.toLowerCase() === "r") resetRace(true, level);
+      else if (e.key === " ") {
+        e.preventDefault();
+        activateBoost();
+      } else if (e.key.toLowerCase() === "r") resetRace(true, level);
     });
 
     lvl1Btn.addEventListener("click", () => resetRace(true, 1));
@@ -413,6 +429,16 @@
         const cb = continueBtnRect;
         if (mx >= cb.x && mx <= cb.x + cb.w && my >= cb.y && my <= cb.y + cb.h) {
           continueFromDecision();
+          return;
+        }
+      }
+
+      if (raceState === "running") {
+        const bb = boostBtnRect;
+        const tappedBoostBtn = mx >= bb.x && mx <= bb.x + bb.w && my >= bb.y && my <= bb.y + bb.h;
+        const tappedBlueTrain = Math.hypot(mx - blueTrain.x, my - blueTrain.y) <= 36;
+        if (tappedBoostBtn || tappedBlueTrain) {
+          activateBoost();
           return;
         }
       }
@@ -489,15 +515,30 @@
         }
 
         // Update Blue Train: lock each branch on entry and carry remaining travel distance across rail joins
+        if (blueTrain.boostTimer > 0) {
+          blueTrain.boostTimer = Math.max(0, blueTrain.boostTimer - dt);
+        }
+
         if (!blueTrain.finished && !blueBlocked) {
-          let remainingDist = blueTrain.baseSpeed * dt;
+          const currentSpeed = blueTrain.boostTimer > 0 ? blueTrain.baseSpeed * 1.4 : blueTrain.baseSpeed;
+          let remainingDist = currentSpeed * dt;
           const longFactor = 1.55;
 
           while (remainingDist > 0.0001) {
             if (blueTrain.activeJunction === -1) {
               // Find next unlocked junction ahead
               let nextIdx = -1;
-              for (let i = 0; i < junctions.length; i++) {
+              if (raceState === "running") {
+        const bb = boostBtnRect;
+        const tappedBoostBtn = mx >= bb.x && mx <= bb.x + bb.w && my >= bb.y && my <= bb.y + bb.h;
+        const tappedBlueTrain = Math.hypot(mx - blueTrain.x, my - blueTrain.y) <= 36;
+        if (tappedBoostBtn || tappedBlueTrain) {
+          activateBoost();
+          return;
+        }
+      }
+
+      for (let i = 0; i < junctions.length; i++) {
                 if (!junctions[i].locked && blueTrain.x <= junctions[i].splitX) {
                   nextIdx = i;
                   break;
@@ -1008,8 +1049,45 @@
       }
 
       // Trains
+      if (blueTrain.boostTimer > 0) {
+        ctx.save();
+        ctx.translate(blueTrain.x, blueTrain.y);
+        ctx.rotate(blueTrain.angle);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+        ctx.beginPath();
+        ctx.moveTo(-24, -10);
+        ctx.lineTo(-46 - Math.random() * 12, 0);
+        ctx.lineTo(-24, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       drawTrain(blueTrain.x, blueTrain.y, blueTrain.angle, "#38bdf8", "#0284c7", "BLUE");
       drawTrain(rivalTrain.x, rivalTrain.y, rivalTrain.angle, "#fb7185", "#e11d48", "RIVAL");
+
+      // Boost button / indicator
+      ctx.save();
+      const bb = boostBtnRect;
+      const isBoosting = blueTrain.boostTimer > 0;
+      ctx.fillStyle = isBoosting ? "#facc15" : blueTrain.boostAvailable ? "#0284c7" : "#1e293b";
+      ctx.beginPath();
+      ctx.roundRect(bb.x, bb.y, bb.w, bb.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = isBoosting ? "#fef08a" : blueTrain.boostAvailable ? "#38bdf8" : "#334155";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = isBoosting ? "#0f172a" : blueTrain.boostAvailable ? "#ffffff" : "#64748b";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const boostLabel = isBoosting
+        ? `⚡ BOOST: ${blueTrain.boostTimer.toFixed(1)}s`
+        : blueTrain.boostAvailable
+        ? "⚡ BOOST (Space / Tap)"
+        : "⚡ BOOST USED";
+      ctx.fillText(boostLabel, bb.x + bb.w / 2, bb.y + bb.h / 2);
+      ctx.restore();
 
       // Result Banner
       if (raceState === "finished") {
