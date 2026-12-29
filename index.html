@@ -447,6 +447,8 @@
                   blueTrain.y = j.baseY;
                   blueTrain.angle = 0;
                   blueTrain.activeJunction = -1;
+                  score += 100;
+                  updateHUD();
                 } else {
                   blueTrain.x += remainingDist;
                   blueTrain.y = j.baseY;
@@ -462,6 +464,8 @@
                   blueTrain.y = j.baseY;
                   blueTrain.angle = 0;
                   blueTrain.activeJunction = -1;
+                  score += 100;
+                  updateHUD();
                 } else {
                   blueTrain.progress += remainingDist / arcLength;
                   const pos = getLongArcPos(j, blueTrain.progress);
@@ -501,8 +505,9 @@
             tieReplayTimer = 1.6;
           } else if (blueTrain.finished) {
             winner = "blue";
-            const timeBonus = Math.max(10, Math.round((10 - elapsed) * 15));
-            score += 100 + timeBonus;
+            const finishBonus = Math.max(50, Math.round((10 - elapsed) * 20));
+            score += finishBonus;
+            blueTrain.lastFinishBonus = finishBonus;
             if (level === 1) level2Unlocked = true;
           } else {
             winner = "rival";
@@ -633,12 +638,27 @@
       ctx.restore();
     }
 
-    function drawJunctionUI(j) {
+    function drawJunctionUI(j, isNextApproach) {
       const isShort = j.mode === "short";
       const b = j.btnRect;
 
-      // Split node indicator
+      // Approach marker on the next upcoming unlocked junction
       ctx.save();
+      if (isNextApproach && !j.locked && raceState === "running") {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + 0.55 * pulse})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(j.splitX, j.baseY, 14 + pulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("▼ APPROACH", j.splitX, j.baseY - 22);
+      }
+
+      // Split node indicator
       ctx.fillStyle = isShort ? "#22c55e" : "#f59e0b";
       ctx.beginPath();
       ctx.arc(j.splitX, j.baseY, 8, 0, Math.PI * 2);
@@ -667,7 +687,8 @@
       ctx.font = "bold 12px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${j.name}: ${j.mode.toUpperCase()}`, b.x + b.w / 2, b.y + b.h / 2);
+      const label = j.locked ? `🔒 ${j.name}` : `${j.name}: ${j.mode.toUpperCase()}`;
+      ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2);
       ctx.restore();
     }
 
@@ -751,9 +772,12 @@
       // Shared Finish Stripe
       drawSharedFinishStripe();
 
-      // Junction UI
+      // Junction UI (with approach marker on next unlocked junction)
+      let foundNext = false;
       for (const j of junctions) {
-        drawJunctionUI(j);
+        const isNext = !foundNext && !j.locked && blueTrain.x < j.splitX;
+        if (isNext) foundNext = true;
+        drawJunctionUI(j, isNext);
       }
 
       // Smoke particles
@@ -797,7 +821,9 @@
           winner === "tie"
             ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
             : winner === "blue" && level === 1
-            ? `Time: ${elapsed.toFixed(2)}s  •  Level 2 Unlocked!`
+            ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}  •  Level 2 Unlocked!`
+            : winner === "blue"
+            ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}`
             : `Time: ${elapsed.toFixed(2)}s`;
         ctx.fillText(subMsg, W / 2, H / 2 + 8);
 
