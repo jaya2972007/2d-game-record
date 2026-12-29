@@ -406,6 +406,13 @@
       const my = ((e.clientY - rect.top) / rect.height) * H;
 
       if (raceState === "finished") {
+        if (winner === "blue" && level === 5) {
+          const nb = nextLevelBtnRect;
+          if (mx >= nb.x && mx <= nb.x + nb.w && my >= nb.y && my <= nb.y + nb.h) {
+            resetRace(false, 1);
+            return;
+          }
+        }
         if (
           winner === "blue" &&
           ((level === 1 && level2Unlocked) ||
@@ -1170,6 +1177,8 @@
             ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
             : winner === "blue" && level < 5
             ? `Time: ${elapsed.toFixed(2)}s  •  Bonus: +${blueTrain.lastFinishBonus || 0}${cleanStr}  •  Level ${level + 1} Unlocked!`
+            : winner === "blue" && level === 5
+            ? `Final Score: ${score}  •  Time: ${elapsed.toFixed(2)}s${cleanStr}`
             : winner === "blue"
             ? `Time: ${elapsed.toFixed(2)}s  •  Bonus: +${blueTrain.lastFinishBonus || 0}${cleanStr}`
             : `Time: ${elapsed.toFixed(2)}s`;
@@ -1183,7 +1192,8 @@
               (level === 2 && level3Unlocked) ||
               (level === 3 && level4Unlocked) ||
               (level === 4 && level5Unlocked));
-          const rx = showNext ? rb.x : W / 2 - rb.w / 2;
+          const showReplayAll = winner === "blue" && level === 5;
+          const rx = showNext || showReplayAll ? rb.x : W / 2 - rb.w / 2;
 
           ctx.fillStyle = "#334155";
           ctx.beginPath();
@@ -1194,14 +1204,18 @@
           ctx.textBaseline = "middle";
           ctx.fillText("Retry (R)", rx + rb.w / 2, rb.y + rb.h / 2);
 
-          if (showNext) {
+          if (showNext || showReplayAll) {
             const nb = nextLevelBtnRect;
             ctx.fillStyle = "#38bdf8";
             ctx.beginPath();
             ctx.roundRect(nb.x, nb.y, nb.w, nb.h, 8);
             ctx.fill();
             ctx.fillStyle = "#0f172a";
-            ctx.fillText(`Level ${level + 1} →`, nb.x + nb.w / 2, nb.y + nb.h / 2);
+            ctx.fillText(
+              showReplayAll ? "Replay All →" : `Level ${level + 1} →`,
+              nb.x + nb.w / 2,
+              nb.y + nb.h / 2
+            );
           }
           ctx.textBaseline = "alphabetic";
         }
