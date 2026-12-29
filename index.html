@@ -398,49 +398,80 @@
       if (raceState === "running") {
         elapsed += dt;
 
-        // Update Blue Train (no pauses; both trains move continuously)
+        // Update Blue Train: lock each branch on entry and carry remaining travel distance across rail joins
         if (!blueTrain.finished) {
-          if (blueTrain.activeJunction === -1) {
-            for (let i = 0; i < junctions.length; i++) {
-              const j = junctions[i];
-              if (!j.locked && blueTrain.x >= j.splitX && blueTrain.x < j.mergeX) {
-                blueTrain.activeJunction = i;
-                blueTrain.progress = 0;
-                j.locked = true;
-                break;
-              }
-            }
-          }
+          let remainingDist = blueTrain.baseSpeed * dt;
+          const longFactor = 1.55;
 
-          if (blueTrain.activeJunction !== -1) {
-            const j = junctions[blueTrain.activeJunction];
-            if (j.mode === "short") {
-              blueTrain.x += blueTrain.baseSpeed * dt;
-              blueTrain.y = j.baseY;
-              blueTrain.angle = 0;
-              if (blueTrain.x >= j.mergeX) {
-                blueTrain.activeJunction = -1;
+          while (remainingDist > 0.0001) {
+            if (blueTrain.activeJunction === -1) {
+              // Find next unlocked junction ahead
+              let nextIdx = -1;
+              for (let i = 0; i < junctions.length; i++) {
+                if (!junctions[i].locked && blueTrain.x <= junctions[i].splitX) {
+                  nextIdx = i;
+                  break;
+                }
+              }
+
+              if (nextIdx !== -1) {
+                const j = junctions[nextIdx];
+                const distToSplit = j.splitX - blueTrain.x;
+                if (remainingDist >= distToSplit) {
+                  remainingDist -= distToSplit;
+                  blueTrain.x = j.splitX;
+                  blueTrain.y = j.baseY;
+                  blueTrain.angle = 0;
+                  j.locked = true;
+                  blueTrain.activeJunction = nextIdx;
+                  blueTrain.progress = 0;
+                } else {
+                  blueTrain.x += remainingDist;
+                  blueTrain.y = 185;
+                  blueTrain.angle = 0;
+                  remainingDist = 0;
+                }
+              } else {
+                blueTrain.x += remainingDist;
+                blueTrain.y = 185;
+                blueTrain.angle = 0;
+                remainingDist = 0;
               }
             } else {
-              const span = j.mergeX - j.splitX;
-              const longFactor = 1.55;
-              blueTrain.progress += (blueTrain.baseSpeed * dt) / (span * longFactor);
-              if (blueTrain.progress >= 1) {
-                blueTrain.x = j.mergeX;
-                blueTrain.y = j.baseY;
-                blueTrain.angle = 0;
-                blueTrain.activeJunction = -1;
+              const j = junctions[blueTrain.activeJunction];
+              if (j.mode === "short") {
+                const distToMerge = j.mergeX - blueTrain.x;
+                if (remainingDist >= distToMerge) {
+                  remainingDist -= distToMerge;
+                  blueTrain.x = j.mergeX;
+                  blueTrain.y = j.baseY;
+                  blueTrain.angle = 0;
+                  blueTrain.activeJunction = -1;
+                } else {
+                  blueTrain.x += remainingDist;
+                  blueTrain.y = j.baseY;
+                  blueTrain.angle = 0;
+                  remainingDist = 0;
+                }
               } else {
-                const pos = getLongArcPos(j, blueTrain.progress);
-                blueTrain.x = pos.x;
-                blueTrain.y = pos.y;
-                blueTrain.angle = pos.angle;
+                const arcLength = (j.mergeX - j.splitX) * longFactor;
+                const distToMerge = (1 - blueTrain.progress) * arcLength;
+                if (remainingDist >= distToMerge) {
+                  remainingDist -= distToMerge;
+                  blueTrain.x = j.mergeX;
+                  blueTrain.y = j.baseY;
+                  blueTrain.angle = 0;
+                  blueTrain.activeJunction = -1;
+                } else {
+                  blueTrain.progress += remainingDist / arcLength;
+                  const pos = getLongArcPos(j, blueTrain.progress);
+                  blueTrain.x = pos.x;
+                  blueTrain.y = pos.y;
+                  blueTrain.angle = pos.angle;
+                  remainingDist = 0;
+                }
               }
             }
-          } else {
-            blueTrain.x += blueTrain.baseSpeed * dt;
-            blueTrain.y = 185;
-            blueTrain.angle = 0;
           }
 
           spawnSmoke(blueTrain.x, blueTrain.y, "rgba(186, 230, 253, ");
