@@ -259,6 +259,7 @@
       angle: 0,
       boostAvailable: true,
       boostTimer: 0,
+      wasBlocked: false,
       finished: false,
       finishTime: 0
     };
@@ -270,6 +271,7 @@
       angle: 0,
       boostAvailable: true,
       boostTimer: 0,
+      wasBlocked: false,
       finished: false,
       finishTime: 0
     };
@@ -320,6 +322,7 @@
       blueTrain.angle = 0;
       blueTrain.boostAvailable = true;
       blueTrain.boostTimer = 0;
+      blueTrain.wasBlocked = false;
       blueTrain.finished = false;
       blueTrain.finishTime = 0;
 
@@ -509,6 +512,7 @@
             const cartRight = cart.x + 18;
             if (blueRight >= cartLeft && blueLeft <= cartRight) {
               blueBlocked = true;
+              blueTrain.wasBlocked = true;
               break;
             }
           }
@@ -637,8 +641,10 @@
           } else if (blueTrain.finished) {
             winner = "blue";
             const finishBonus = Math.max(50, Math.round((10 - elapsed) * 20));
-            score += finishBonus;
+            const cleanBonus = blueTrain.wasBlocked ? 0 : 75;
+            score += finishBonus + cleanBonus;
             blueTrain.lastFinishBonus = finishBonus;
+            blueTrain.lastCleanBonus = cleanBonus;
             if (level === 1) level2Unlocked = true;
             if (level === 2) level3Unlocked = true;
             if (level === 3) level4Unlocked = true;
@@ -1065,16 +1071,28 @@
       drawTrain(blueTrain.x, blueTrain.y, blueTrain.angle, "#38bdf8", "#0284c7", "BLUE");
       drawTrain(rivalTrain.x, rivalTrain.y, rivalTrain.angle, "#fb7185", "#e11d48", "RIVAL");
 
-      // Boost button / indicator
+      // Boost button / charge bar
       ctx.save();
       const bb = boostBtnRect;
       const isBoosting = blueTrain.boostTimer > 0;
-      ctx.fillStyle = isBoosting ? "#facc15" : blueTrain.boostAvailable ? "#0284c7" : "#1e293b";
+      const chargeRatio = isBoosting ? blueTrain.boostTimer / 3.0 : blueTrain.boostAvailable ? 1 : 0;
+
+      ctx.fillStyle = "#1e293b";
       ctx.beginPath();
       ctx.roundRect(bb.x, bb.y, bb.w, bb.h, 8);
       ctx.fill();
+
+      if (chargeRatio > 0) {
+        ctx.fillStyle = isBoosting ? "#facc15" : "#0284c7";
+        ctx.beginPath();
+        ctx.roundRect(bb.x, bb.y, bb.w * chargeRatio, bb.h, 8);
+        ctx.fill();
+      }
+
       ctx.strokeStyle = isBoosting ? "#fef08a" : blueTrain.boostAvailable ? "#38bdf8" : "#334155";
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(bb.x, bb.y, bb.w, bb.h, 8);
       ctx.stroke();
 
       ctx.fillStyle = isBoosting ? "#0f172a" : blueTrain.boostAvailable ? "#ffffff" : "#64748b";
@@ -1084,9 +1102,32 @@
       const boostLabel = isBoosting
         ? `⚡ BOOST: ${blueTrain.boostTimer.toFixed(1)}s`
         : blueTrain.boostAvailable
-        ? "⚡ BOOST (Space / Tap)"
-        : "⚡ BOOST USED";
+        ? "⚡ BOOST 100% (Space)"
+        : "⚡ BOOST 0%";
       ctx.fillText(boostLabel, bb.x + bb.w / 2, bb.y + bb.h / 2);
+
+      // Finish distance & projected lead telemetry
+      const blueRem = Math.max(0, FINISH_X - TRAIN_NOSE_OFFSET - blueTrain.x);
+      const rivalRem = Math.max(0, FINISH_X - TRAIN_NOSE_OFFSET - rivalTrain.x);
+      const blueSpd = isBoosting ? blueTrain.baseSpeed * 1.4 : blueTrain.baseSpeed;
+      const projLead = rivalRem / rivalTrain.speed - blueRem / blueSpd;
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(W - 290, 495, 266, 36, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#334155";
+      ctx.stroke();
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`Finish: ${Math.round(blueRem)}px`, W - 276, 513);
+
+      ctx.fillStyle = projLead >= 0 ? "#4ade80" : "#fb7185";
+      ctx.textAlign = "right";
+      const leadSign = projLead >= 0 ? "+" : "";
+      ctx.fillText(`Proj. Lead: ${leadSign}${projLead.toFixed(2)}s`, W - 38, 513);
       ctx.restore();
 
       // Result Banner
@@ -1120,13 +1161,17 @@
 
         ctx.fillStyle = "#94a3b8";
         ctx.font = "14px system-ui, sans-serif";
+        const cleanStr =
+          winner === "blue" && blueTrain.lastCleanBonus > 0
+            ? `  •  Clean Run: +${blueTrain.lastCleanBonus}`
+            : "";
         const subMsg =
           winner === "tie"
             ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
             : winner === "blue" && level < 5
-            ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}  •  Level ${level + 1} Unlocked!`
+            ? `Time: ${elapsed.toFixed(2)}s  •  Bonus: +${blueTrain.lastFinishBonus || 0}${cleanStr}  •  Level ${level + 1} Unlocked!`
             : winner === "blue"
-            ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}`
+            ? `Time: ${elapsed.toFixed(2)}s  •  Bonus: +${blueTrain.lastFinishBonus || 0}${cleanStr}`
             : `Time: ${elapsed.toFixed(2)}s`;
         ctx.fillText(subMsg, W / 2, H / 2 + 8);
 
