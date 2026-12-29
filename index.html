@@ -164,7 +164,7 @@
   <header>
     <div class="title">
       <span>🚂 Train Switch Race</span>
-      <span class="badge">Blue vs Rival</span>
+      <span class="badge" id="levelBadge">Level 1</span>
     </div>
     <div class="hud">
       <div class="stat">
@@ -191,6 +191,7 @@
     const ctx = canvas.getContext("2d");
     const scoreEl = document.getElementById("scoreVal");
     const timeEl = document.getElementById("timeVal");
+    const levelBadgeEl = document.getElementById("levelBadge");
     const restartBtn = document.getElementById("restartBtn");
 
     // Logical coordinate space (1000 x 560)
@@ -201,6 +202,8 @@
     const TRAIN_NOSE_OFFSET = 22;
 
     let score = 0;
+    let level = 1;
+    let level2Unlocked = false;
     let elapsed = 0;
     let raceState = "running"; // "running" | "decision" | "finished"
     let activeDecisionIndex = -1;
@@ -209,6 +212,8 @@
     let lastTime = 0;
     let smokeParticles = [];
     const continueBtnRect = { x: W / 2 - 80, y: 465, w: 160, h: 38 };
+    const retryBtnRect = { x: W / 2 - 150, y: H / 2 + 46, w: 130, h: 34 };
+    const nextLevelBtnRect = { x: W / 2 + 10, y: H / 2 + 46, w: 150, h: 34 };
 
     // Two short-or-long junctions for Blue
     // Each junction starts in "long" or "short" (start on "long" so player must actively switch!)
@@ -271,8 +276,14 @@
     window.addEventListener("resize", resizeCanvas);
     resizeCanvas();
 
-    function resetRace(keepScore = true) {
-      if (!keepScore) score = 0;
+    function resetRace(keepScore = true, targetLevel = level) {
+      if (!keepScore) {
+        score = 0;
+        level = 1;
+        level2Unlocked = false;
+      } else {
+        level = targetLevel;
+      }
       elapsed = 0;
       raceState = "running";
       activeDecisionIndex = -1;
@@ -297,8 +308,9 @@
 
       rivalTrain.x = START_X;
       rivalTrain.y = 385;
-      // Tuned between 2-short (~5.62s) and 2-long (~7.55s), right near 1-short-1-long (~6.59s)
-      rivalTrain.speed = 124;
+      // Level 1: 124 px/s (~6.40s) — 2 detours (~7.40s) always loses; 2 short (~5.47s) wins
+      // Level 2: 136 px/s (~5.83s) — requires both short tracks to win
+      rivalTrain.speed = level === 2 ? 136 : 124;
       rivalTrain.angle = 0;
       rivalTrain.finished = false;
       rivalTrain.finishTime = 0;
@@ -309,6 +321,7 @@
     function updateHUD() {
       scoreEl.textContent = score;
       timeEl.textContent = elapsed.toFixed(1) + "s";
+      levelBadgeEl.textContent = level === 2 ? "Level 2 (Fast Rival)" : "Level 1";
     }
 
     function toggleJunction(index) {
@@ -346,7 +359,19 @@
       const my = ((e.clientY - rect.top) / rect.height) * H;
 
       if (raceState === "finished") {
-        resetRace(true);
+        if (winner === "blue" && level === 1 && level2Unlocked) {
+          const nb = nextLevelBtnRect;
+          if (mx >= nb.x && mx <= nb.x + nb.w && my >= nb.y && my <= nb.y + nb.h) {
+            resetRace(true, 2);
+            return;
+          }
+        }
+        const rb = retryBtnRect;
+        if (mx >= rb.x && mx <= rb.x + rb.w && my >= rb.y && my <= rb.y + rb.h) {
+          resetRace(true, level);
+          return;
+        }
+        resetRace(true, level);
         return;
       }
 
@@ -505,6 +530,7 @@
             winner = "blue";
             const timeBonus = Math.max(10, Math.round((10 - elapsed) * 15));
             score += 100 + timeBonus;
+            if (level === 1) level2Unlocked = true;
           } else {
             winner = "rival";
           }
@@ -787,7 +813,7 @@
 
         ctx.fillStyle = "#cbd5e1";
         ctx.font = "13px system-ui, sans-serif";
-        ctx.fillText("Press 1 / 2 or click lever to switch, then Continue", W / 2, 454);
+        ctx.fillText("Clock & trains paused (no penalty) — Press 1 / 2 or click lever", W / 2, 454);
 
         const cb = continueBtnRect;
         ctx.fillStyle = "#38bdf8";
@@ -804,9 +830,9 @@
 
       // Result Banner
       if (raceState === "finished") {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
         ctx.beginPath();
-        ctx.roundRect(W / 2 - 200, H / 2 - 65, 400, 130, 14);
+        ctx.roundRect(W / 2 - 210, H / 2 - 80, 420, 175, 14);
         ctx.fill();
         ctx.strokeStyle = winner === "blue" ? "#38bdf8" : winner === "rival" ? "#fb7185" : "#facc15";
         ctx.lineWidth = 2;
@@ -817,19 +843,49 @@
         ctx.textAlign = "center";
         const msg =
           winner === "blue"
-            ? "BLUE WINS! 🏆"
+            ? level === 2
+              ? "LEVEL 2 VICTORY! 🏆"
+              : "BLUE WINS! 🏆"
             : winner === "rival"
             ? "RIVAL WINS! 🚂"
             : "PHOTO FINISH TIE!";
-        ctx.fillText(msg, W / 2, H / 2 - 14);
+        ctx.fillText(msg, W / 2, H / 2 - 32);
 
         ctx.fillStyle = "#94a3b8";
-        ctx.font = "15px system-ui, sans-serif";
+        ctx.font = "14px system-ui, sans-serif";
         const subMsg =
           winner === "tie"
             ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
-            : `Time: ${elapsed.toFixed(2)}s  •  Click anywhere or press R to race again`;
-        ctx.fillText(subMsg, W / 2, H / 2 + 26);
+            : winner === "blue" && level === 1
+            ? `Time: ${elapsed.toFixed(2)}s  •  Level 2 Unlocked!`
+            : `Time: ${elapsed.toFixed(2)}s`;
+        ctx.fillText(subMsg, W / 2, H / 2 + 8);
+
+        if (winner !== "tie") {
+          const rb = retryBtnRect;
+          const showNext = winner === "blue" && level === 1 && level2Unlocked;
+          const rx = showNext ? rb.x : W / 2 - rb.w / 2;
+
+          ctx.fillStyle = "#334155";
+          ctx.beginPath();
+          ctx.roundRect(rx, rb.y, rb.w, rb.h, 8);
+          ctx.fill();
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "bold 14px system-ui, sans-serif";
+          ctx.textBaseline = "middle";
+          ctx.fillText("Retry (R)", rx + rb.w / 2, rb.y + rb.h / 2);
+
+          if (showNext) {
+            const nb = nextLevelBtnRect;
+            ctx.fillStyle = "#38bdf8";
+            ctx.beginPath();
+            ctx.roundRect(nb.x, nb.y, nb.w, nb.h, 8);
+            ctx.fill();
+            ctx.fillStyle = "#0f172a";
+            ctx.fillText("Level 2 →", nb.x + nb.w / 2, nb.y + nb.h / 2);
+          }
+          ctx.textBaseline = "alphabetic";
+        }
       }
 
       ctx.restore();
