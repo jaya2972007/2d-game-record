@@ -198,12 +198,14 @@
     const H = 560;
     const FINISH_X = 900;
     const START_X = 85;
+    const TRAIN_NOSE_OFFSET = 22;
 
     let score = 0;
     let elapsed = 0;
     let raceState = "running"; // "running" | "decision" | "finished"
     let activeDecisionIndex = -1;
     let winner = null; // "blue" | "rival" | "tie"
+    let tieReplayTimer = 0;
     let lastTime = 0;
     let smokeParticles = [];
     const continueBtnRect = { x: W / 2 - 80, y: 465, w: 160, h: 38 };
@@ -275,6 +277,7 @@
       raceState = "running";
       activeDecisionIndex = -1;
       winner = null;
+      tieReplayTimer = 0;
       smokeParticles = [];
 
       junctions[0].mode = "long";
@@ -294,7 +297,8 @@
 
       rivalTrain.x = START_X;
       rivalTrain.y = 385;
-      rivalTrain.speed = 122 + Math.random() * 10;
+      // Tuned between 2-short (~5.62s) and 2-long (~7.55s), right near 1-short-1-long (~6.59s)
+      rivalTrain.speed = 124;
       rivalTrain.angle = 0;
       rivalTrain.finished = false;
       rivalTrain.finishTime = 0;
@@ -474,8 +478,8 @@
 
           spawnSmoke(blueTrain.x, blueTrain.y, "rgba(186, 230, 253, ");
 
-          if (blueTrain.x >= FINISH_X) {
-            blueTrain.x = FINISH_X;
+          if (blueTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
+            blueTrain.x = FINISH_X - TRAIN_NOSE_OFFSET;
             blueTrain.finished = true;
             blueTrain.finishTime = elapsed;
           }
@@ -485,18 +489,18 @@
         if (!rivalTrain.finished) {
           rivalTrain.x += rivalTrain.speed * dt;
           spawnSmoke(rivalTrain.x, rivalTrain.y, "rgba(254, 205, 211, ");
-          if (rivalTrain.x >= FINISH_X) {
-            rivalTrain.x = FINISH_X;
+          if (rivalTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
+            rivalTrain.x = FINISH_X - TRAIN_NOSE_OFFSET;
             rivalTrain.finished = true;
             rivalTrain.finishTime = elapsed;
           }
         }
 
-        // Check race completion
+        // Check race completion (nose crossing)
         if (blueTrain.finished || rivalTrain.finished) {
           if (blueTrain.finished && rivalTrain.finished) {
             winner = "tie";
-            score += 50;
+            tieReplayTimer = 1.6;
           } else if (blueTrain.finished) {
             winner = "blue";
             const timeBonus = Math.max(10, Math.round((10 - elapsed) * 15));
@@ -508,6 +512,11 @@
         }
 
         updateHUD();
+      } else if (raceState === "finished" && winner === "tie") {
+        tieReplayTimer -= dt;
+        if (tieReplayTimer <= 0) {
+          resetRace(true);
+        }
       }
 
       // Update smoke
@@ -547,8 +556,12 @@
       }
 
       // Rails
+      if (active) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+      }
       ctx.strokeStyle = active ? color : "#334155";
-      ctx.lineWidth = 3;
+      ctx.lineWidth = active ? 3.5 : 2.5;
       ctx.beginPath();
       ctx.moveTo(x1, y1 - 5);
       ctx.lineTo(x2, y2 - 5);
@@ -571,8 +584,12 @@
       }
       ctx.stroke();
 
+      if (active) {
+        ctx.shadowColor = "#38bdf8";
+        ctx.shadowBlur = 10;
+      }
       ctx.strokeStyle = active ? "#38bdf8" : "#334155";
-      ctx.lineWidth = 3;
+      ctx.lineWidth = active ? 3.5 : 2.5;
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
         const p = getLongArcPos(j, i / steps);
@@ -808,7 +825,11 @@
 
         ctx.fillStyle = "#94a3b8";
         ctx.font = "15px system-ui, sans-serif";
-        ctx.fillText(`Time: ${elapsed.toFixed(2)}s  •  Click anywhere or press R to race again`, W / 2, H / 2 + 26);
+        const subMsg =
+          winner === "tie"
+            ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
+            : `Time: ${elapsed.toFixed(2)}s  •  Click anywhere or press R to race again`;
+        ctx.fillText(subMsg, W / 2, H / 2 + 26);
       }
 
       ctx.restore();
