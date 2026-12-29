@@ -749,6 +749,20 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
+      // Draw directional preview arrow on the selected rail
+      ctx.save();
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const midX = (j.splitX + j.mergeX) / 2;
+      if (isShort) {
+        ctx.fillText("▸ ▸ ▸", midX, j.baseY);
+      } else {
+        ctx.fillText("▸ ▸ ▸", midX, j.longPeakY);
+      }
+      ctx.restore();
+
       // Label above arc
       ctx.fillStyle = "#94a3b8";
       ctx.font = "bold 11px system-ui, sans-serif";
@@ -934,10 +948,17 @@
         ctx.textBaseline = "middle";
         ctx.fillText("CART", 0, 0);
 
-        // Clearance time label
+        // Clearance time & downstream delay risk indicator
         ctx.fillStyle = "#fbbf24";
         ctx.font = "bold 11px system-ui, sans-serif";
         ctx.fillText(`Clear: ${cart.timeUntilClear.toFixed(1)}s`, 0, -24);
+
+        const isDownstream = j.splitX > blueTrain.x || blueTrain.activeJunction === cart.junctionIndex;
+        if (isDownstream && j.mode === "short") {
+          ctx.fillStyle = "#ef4444";
+          ctx.font = "bold 10px system-ui, sans-serif";
+          ctx.fillText("⚠ MAY DELAY PATH", 0, 22);
+        }
         ctx.restore();
       }
 
