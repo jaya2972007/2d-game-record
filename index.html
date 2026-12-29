@@ -215,6 +215,7 @@
     let tieReplayTimer = 0;
     let lastTime = 0;
     let smokeParticles = [];
+    let maintenanceCarts = [];
     const retryBtnRect = { x: W / 2 - 150, y: H / 2 + 46, w: 130, h: 34 };
     const nextLevelBtnRect = { x: W / 2 + 10, y: H / 2 + 46, w: 150, h: 34 };
 
@@ -281,6 +282,16 @@
 
       junctions = makeJunctions(level);
 
+      // Level 3: place two maintenance carts across separate shortcuts (J1 and J3) on staggered cycles; keep longer rails clear
+      if (level === 3) {
+        maintenanceCarts = [
+          { junctionIndex: 0, x: (junctions[0].splitX + junctions[0].mergeX) / 2, y: 185, cycle: 3.2, phase: 0, active: true },
+          { junctionIndex: 2, x: (junctions[2].splitX + junctions[2].mergeX) / 2, y: 185, cycle: 3.2, phase: 1.6, active: false }
+        ];
+      } else {
+        maintenanceCarts = [];
+      }
+
       blueTrain.x = START_X;
       blueTrain.y = 185;
       blueTrain.activeJunction = -1;
@@ -291,7 +302,7 @@
 
       rivalTrain.x = START_X;
       rivalTrain.y = 385;
-      rivalTrain.speed = level === 3 ? 140 : level === 2 ? 132 : 124;
+      rivalTrain.speed = level === 3 ? 118 : level === 2 ? 132 : 124;
       rivalTrain.angle = 0;
       rivalTrain.finished = false;
       rivalTrain.finishTime = 0;
@@ -407,6 +418,12 @@
       if (raceState === "running") {
         elapsed += dt;
 
+        // Update staggered maintenance carts (Level 3)
+        for (const cart of maintenanceCarts) {
+          const t = (elapsed + cart.phase) % cart.cycle;
+          cart.active = t < cart.cycle * 0.5;
+        }
+
         // Update Blue Train: lock each branch on entry and carry remaining travel distance across rail joins
         if (!blueTrain.finished) {
           let remainingDist = blueTrain.baseSpeed * dt;
@@ -489,7 +506,21 @@
 
           spawnSmoke(blueTrain.x, blueTrain.y, "rgba(186, 230, 253, ");
 
-          if (blueTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
+          // Check collision with active maintenance cart on shortcut
+          for (const cart of maintenanceCarts) {
+            if (
+              cart.active &&
+              blueTrain.activeJunction === cart.junctionIndex &&
+              junctions[cart.junctionIndex].mode === "short" &&
+              Math.abs(blueTrain.x - cart.x) < 28
+            ) {
+              winner = "rival";
+              raceState = "finished";
+              break;
+            }
+          }
+
+          if (raceState === "running" && blueTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
             blueTrain.x = FINISH_X - TRAIN_NOSE_OFFSET;
             blueTrain.finished = true;
             blueTrain.finishTime = elapsed;
@@ -796,6 +827,26 @@
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Maintenance carts on shortcuts (Level 3)
+      for (const cart of maintenanceCarts) {
+        if (!cart.active) continue;
+        ctx.save();
+        ctx.translate(cart.x, cart.y);
+        ctx.fillStyle = "#f59e0b";
+        ctx.beginPath();
+        ctx.roundRect(-18, -11, 36, 22, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("CART", 0, 0);
+        ctx.restore();
       }
 
       // Trains
