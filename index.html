@@ -285,8 +285,8 @@
       // Level 3: place two maintenance carts across separate shortcuts (J1 and J3) on staggered cycles; keep longer rails clear
       if (level === 3) {
         maintenanceCarts = [
-          { junctionIndex: 0, x: (junctions[0].splitX + junctions[0].mergeX) / 2, y: 185, cycle: 3.2, phase: 0, active: true },
-          { junctionIndex: 2, x: (junctions[2].splitX + junctions[2].mergeX) / 2, y: 185, cycle: 3.2, phase: 1.6, active: false }
+          { junctionIndex: 0, x: (junctions[0].splitX + junctions[0].mergeX) / 2, y: 185, cycle: 5.0, phase: 0, active: true, timeUntilClear: 2.5 },
+          { junctionIndex: 2, x: (junctions[2].splitX + junctions[2].mergeX) / 2, y: 185, cycle: 5.0, phase: 2.5, active: false, timeUntilClear: 0 }
         ];
       } else {
         maintenanceCarts = [];
@@ -421,7 +421,9 @@
         // Update staggered maintenance carts (Level 3)
         for (const cart of maintenanceCarts) {
           const t = (elapsed + cart.phase) % cart.cycle;
-          cart.active = t < cart.cycle * 0.5;
+          const half = cart.cycle * 0.5;
+          cart.active = t < half;
+          cart.timeUntilClear = cart.active ? Math.max(0, half - t) : 0;
         }
 
         // Check sprite overlap with active maintenance cart on shortcut: stop Blue until cart clears
@@ -834,10 +836,28 @@
         ctx.fill();
       }
 
-      // Maintenance carts on shortcuts (Level 3)
+      // Maintenance carts on shortcuts (Level 3): flashing amber lamps & clearance time
       for (const cart of maintenanceCarts) {
         if (!cart.active) continue;
+        const j = junctions[cart.junctionIndex];
+        const flashOn = Math.floor(performance.now() / 180) % 2 === 0;
+
+        // Flashing amber lamps at shortcut entry/crossing
         ctx.save();
+        for (const lx of [j.splitX + 18, cart.x - 28, cart.x + 28]) {
+          ctx.fillStyle = flashOn ? "#fbbf24" : "#78350f";
+          ctx.beginPath();
+          ctx.arc(lx, cart.y - 16, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          if (flashOn) {
+            ctx.shadowColor = "#fbbf24";
+            ctx.shadowBlur = 10;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+        }
+
+        // Cart sprite
         ctx.translate(cart.x, cart.y);
         ctx.fillStyle = "#f59e0b";
         ctx.beginPath();
@@ -851,6 +871,11 @@
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("CART", 0, 0);
+
+        // Clearance time label
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "bold 11px system-ui, sans-serif";
+        ctx.fillText(`Clear: ${cart.timeUntilClear.toFixed(1)}s`, 0, -24);
         ctx.restore();
       }
 
