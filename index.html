@@ -201,10 +201,12 @@
 
     let score = 0;
     let elapsed = 0;
-    let raceState = "running"; // "running" | "finished"
+    let raceState = "running"; // "running" | "decision" | "finished"
+    let activeDecisionIndex = -1;
     let winner = null; // "blue" | "rival" | "tie"
     let lastTime = 0;
     let smokeParticles = [];
+    const continueBtnRect = { x: W / 2 - 80, y: 465, w: 160, h: 38 };
 
     // Two short-or-long junctions for Blue
     // Each junction starts in "long" or "short" (start on "long" so player must actively switch!)
@@ -271,6 +273,7 @@
       if (!keepScore) score = 0;
       elapsed = 0;
       raceState = "running";
+      activeDecisionIndex = -1;
       winner = null;
       smokeParticles = [];
 
@@ -305,17 +308,31 @@
     }
 
     function toggleJunction(index) {
-      if (raceState !== "running") return;
+      if (raceState !== "running" && raceState !== "decision") return;
       const j = junctions[index];
       if (!j || j.locked) return;
       j.mode = j.mode === "short" ? "long" : "short";
+    }
+
+    function continueFromDecision() {
+      if (raceState !== "decision") return;
+      if (activeDecisionIndex >= 0) {
+        junctions[activeDecisionIndex].locked = true;
+      }
+      activeDecisionIndex = -1;
+      raceState = "running";
     }
 
     // Input: Keyboard
     window.addEventListener("keydown", (e) => {
       if (e.key === "1") toggleJunction(0);
       else if (e.key === "2") toggleJunction(1);
-      else if (e.key.toLowerCase() === "r") resetRace(true);
+      else if (e.key === " " || e.key === "Enter") {
+        if (raceState === "decision") {
+          e.preventDefault();
+          continueFromDecision();
+        }
+      } else if (e.key.toLowerCase() === "r") resetRace(true);
     });
 
     // Input: Canvas click
@@ -327,6 +344,14 @@
       if (raceState === "finished") {
         resetRace(true);
         return;
+      }
+
+      if (raceState === "decision") {
+        const cb = continueBtnRect;
+        if (mx >= cb.x && mx <= cb.x + cb.w && my >= cb.y && my <= cb.y + cb.h) {
+          continueFromDecision();
+          return;
+        }
       }
 
       for (let i = 0; i < junctions.length; i++) {
@@ -378,16 +403,24 @@
           const j1 = junctions[0];
           const j2 = junctions[1];
 
-          // Check entering J1
-          if (!blueTrain.inJ1 && blueTrain.x >= j1.splitX && blueTrain.x < j1.mergeX) {
+          // Check entering J1: freeze both trains and clock at decision until Continue
+          if (!blueTrain.inJ1 && !j1.locked && blueTrain.x >= j1.splitX && blueTrain.x < j1.mergeX) {
+            blueTrain.x = j1.splitX;
             blueTrain.inJ1 = true;
-            j1.locked = true;
+            raceState = "decision";
+            activeDecisionIndex = 0;
+            updateHUD();
+            return;
           }
 
-          // Check entering J2
-          if (!blueTrain.inJ2 && blueTrain.x >= j2.splitX && blueTrain.x < j2.mergeX) {
+          // Check entering J2: freeze both trains and clock at decision until Continue
+          if (!blueTrain.inJ2 && !j2.locked && blueTrain.x >= j2.splitX && blueTrain.x < j2.mergeX) {
+            blueTrain.x = j2.splitX;
             blueTrain.inJ2 = true;
-            j2.locked = true;
+            raceState = "decision";
+            activeDecisionIndex = 1;
+            updateHUD();
+            return;
           }
 
           if (blueTrain.inJ1 && blueTrain.x < j1.mergeX) {
@@ -718,6 +751,39 @@
       // Trains
       drawTrain(blueTrain.x, blueTrain.y, blueTrain.angle, "#38bdf8", "#0284c7", "BLUE");
       drawTrain(rivalTrain.x, rivalTrain.y, rivalTrain.angle, "#fb7185", "#e11d48", "RIVAL");
+
+      // Decision Freeze Overlay & Continue Button
+      if (raceState === "decision") {
+        const j = junctions[activeDecisionIndex];
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 220, 412, 440, 102, 12);
+        ctx.fill();
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 16px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`DECISION AT ${j.name}: ${j.mode.toUpperCase()} TRACK`, W / 2, 436);
+
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "13px system-ui, sans-serif";
+        ctx.fillText("Press 1 / 2 or click lever to switch, then Continue", W / 2, 454);
+
+        const cb = continueBtnRect;
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.roundRect(cb.x, cb.y, cb.w, cb.h, 8);
+        ctx.fill();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Continue (Space)", cb.x + cb.w / 2, cb.y + cb.h / 2);
+        ctx.textBaseline = "alphabetic";
+      }
 
       // Result Banner
       if (raceState === "finished") {
