@@ -424,8 +424,27 @@
           cart.active = t < cart.cycle * 0.5;
         }
 
+        // Check sprite overlap with active maintenance cart on shortcut: stop Blue until cart clears
+        let blueBlocked = false;
+        for (const cart of maintenanceCarts) {
+          if (
+            cart.active &&
+            blueTrain.activeJunction === cart.junctionIndex &&
+            junctions[cart.junctionIndex].mode === "short"
+          ) {
+            const blueLeft = blueTrain.x - 24;
+            const blueRight = blueTrain.x + 22;
+            const cartLeft = cart.x - 18;
+            const cartRight = cart.x + 18;
+            if (blueRight >= cartLeft && blueLeft <= cartRight) {
+              blueBlocked = true;
+              break;
+            }
+          }
+        }
+
         // Update Blue Train: lock each branch on entry and carry remaining travel distance across rail joins
-        if (!blueTrain.finished) {
+        if (!blueTrain.finished && !blueBlocked) {
           let remainingDist = blueTrain.baseSpeed * dt;
           const longFactor = 1.55;
 
@@ -506,21 +525,7 @@
 
           spawnSmoke(blueTrain.x, blueTrain.y, "rgba(186, 230, 253, ");
 
-          // Check collision with active maintenance cart on shortcut
-          for (const cart of maintenanceCarts) {
-            if (
-              cart.active &&
-              blueTrain.activeJunction === cart.junctionIndex &&
-              junctions[cart.junctionIndex].mode === "short" &&
-              Math.abs(blueTrain.x - cart.x) < 28
-            ) {
-              winner = "rival";
-              raceState = "finished";
-              break;
-            }
-          }
-
-          if (raceState === "running" && blueTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
+          if (blueTrain.x + TRAIN_NOSE_OFFSET >= FINISH_X) {
             blueTrain.x = FINISH_X - TRAIN_NOSE_OFFSET;
             blueTrain.finished = true;
             blueTrain.finishTime = elapsed;
