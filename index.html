@@ -166,6 +166,7 @@
       <span>🚂 Train Switch Race</span>
       <button id="lvl1Btn" class="badge" style="cursor:pointer;">Level 1</button>
       <button id="lvl2Btn" class="badge" style="cursor:pointer; opacity:0.55;">Level 2</button>
+      <button id="lvl3Btn" class="badge" style="cursor:pointer; opacity:0.4;">Level 3 🔒</button>
     </div>
     <div class="hud">
       <div class="stat">
@@ -194,6 +195,7 @@
     const timeEl = document.getElementById("timeVal");
     const lvl1Btn = document.getElementById("lvl1Btn");
     const lvl2Btn = document.getElementById("lvl2Btn");
+    const lvl3Btn = document.getElementById("lvl3Btn");
     const restartBtn = document.getElementById("restartBtn");
 
     // Logical coordinate space (1000 x 560)
@@ -206,6 +208,7 @@
     let score = 0;
     let level = 1;
     let level2Unlocked = false;
+    let level3Unlocked = false;
     let elapsed = 0;
     let raceState = "running"; // "running" | "finished"
     let winner = null; // "blue" | "rival" | "tie"
@@ -216,7 +219,7 @@
     const nextLevelBtnRect = { x: W / 2 + 10, y: H / 2 + 46, w: 150, h: 34 };
 
     function makeJunctions(lvl) {
-      if (lvl === 2) {
+      if (lvl >= 2) {
         return [
           { id: 1, name: "J1", splitX: 170, mergeX: 360, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 170 - 34, y: 222, w: 68, h: 30 } },
           { id: 2, name: "J2", splitX: 430, mergeX: 620, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 430 - 34, y: 222, w: 68, h: 30 } },
@@ -266,6 +269,7 @@
         score = 0;
         level = 1;
         level2Unlocked = false;
+        level3Unlocked = false;
       } else {
         level = targetLevel;
       }
@@ -287,7 +291,7 @@
 
       rivalTrain.x = START_X;
       rivalTrain.y = 385;
-      rivalTrain.speed = level === 2 ? 132 : 124;
+      rivalTrain.speed = level === 3 ? 140 : level === 2 ? 132 : 124;
       rivalTrain.angle = 0;
       rivalTrain.finished = false;
       rivalTrain.finishTime = 0;
@@ -301,6 +305,8 @@
       lvl1Btn.style.opacity = level === 1 ? "1" : "0.55";
       lvl2Btn.style.opacity = level === 2 ? "1" : level2Unlocked ? "0.8" : "0.4";
       lvl2Btn.textContent = level2Unlocked ? "Level 2" : "Level 2 🔒";
+      lvl3Btn.style.opacity = level === 3 ? "1" : level3Unlocked ? "0.8" : "0.4";
+      lvl3Btn.textContent = level3Unlocked ? "Level 3" : "Level 3 🔒";
     }
 
     function toggleJunction(index) {
@@ -322,6 +328,9 @@
     lvl2Btn.addEventListener("click", () => {
       if (level2Unlocked) resetRace(true, 2);
     });
+    lvl3Btn.addEventListener("click", () => {
+      if (level3Unlocked) resetRace(true, 3);
+    });
 
     // Input: Canvas click
     canvas.addEventListener("click", (e) => {
@@ -330,10 +339,10 @@
       const my = ((e.clientY - rect.top) / rect.height) * H;
 
       if (raceState === "finished") {
-        if (winner === "blue" && level === 1 && level2Unlocked) {
+        if (winner === "blue" && ((level === 1 && level2Unlocked) || (level === 2 && level3Unlocked))) {
           const nb = nextLevelBtnRect;
           if (mx >= nb.x && mx <= nb.x + nb.w && my >= nb.y && my <= nb.y + nb.h) {
-            resetRace(true, 2);
+            resetRace(true, level + 1);
             return;
           }
         }
@@ -509,6 +518,7 @@
             score += finishBonus;
             blueTrain.lastFinishBonus = finishBonus;
             if (level === 1) level2Unlocked = true;
+            if (level === 2) level3Unlocked = true;
           } else {
             winner = "rival";
           }
@@ -807,7 +817,9 @@
         ctx.textAlign = "center";
         const msg =
           winner === "blue"
-            ? level === 2
+            ? level === 3
+              ? "LEVEL 3 CHAMPION! 🏆"
+              : level === 2
               ? "LEVEL 2 VICTORY! 🏆"
               : "BLUE WINS! 🏆"
             : winner === "rival"
@@ -822,6 +834,8 @@
             ? `Tie at ${elapsed.toFixed(2)}s  •  Replaying in ${Math.max(0, tieReplayTimer).toFixed(1)}s...`
             : winner === "blue" && level === 1
             ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}  •  Level 2 Unlocked!`
+            : winner === "blue" && level === 2
+            ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}  •  Level 3 Unlocked!`
             : winner === "blue"
             ? `Time: ${elapsed.toFixed(2)}s  •  Finish Bonus: +${blueTrain.lastFinishBonus || 0}`
             : `Time: ${elapsed.toFixed(2)}s`;
@@ -829,7 +843,9 @@
 
         if (winner !== "tie") {
           const rb = retryBtnRect;
-          const showNext = winner === "blue" && level === 1 && level2Unlocked;
+          const showNext =
+            winner === "blue" &&
+            ((level === 1 && level2Unlocked) || (level === 2 && level3Unlocked));
           const rx = showNext ? rb.x : W / 2 - rb.w / 2;
 
           ctx.fillStyle = "#334155";
@@ -848,7 +864,7 @@
             ctx.roundRect(nb.x, nb.y, nb.w, nb.h, 8);
             ctx.fill();
             ctx.fillStyle = "#0f172a";
-            ctx.fillText("Level 2 →", nb.x + nb.w / 2, nb.y + nb.h / 2);
+            ctx.fillText(`Level ${level + 1} →`, nb.x + nb.w / 2, nb.y + nb.h / 2);
           }
           ctx.textBaseline = "alphabetic";
         }
