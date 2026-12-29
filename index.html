@@ -164,7 +164,8 @@
   <header>
     <div class="title">
       <span>🚂 Train Switch Race</span>
-      <span class="badge" id="levelBadge">Level 1</span>
+      <button id="lvl1Btn" class="badge" style="cursor:pointer;">Level 1</button>
+      <button id="lvl2Btn" class="badge" style="cursor:pointer; opacity:0.55;">Level 2</button>
     </div>
     <div class="hud">
       <div class="stat">
@@ -182,7 +183,7 @@
   <main>
     <canvas id="gameCanvas"></canvas>
     <div class="controls-hint">
-      Click <strong>Junction 1</strong> or <strong>Junction 2</strong> (or press <strong>1</strong> / <strong>2</strong>) to switch Blue between <strong>Short</strong> and <strong>Long</strong> tracks!
+      Click levers or press <strong>1</strong> / <strong>2</strong> / <strong>3</strong> on the fly to switch Blue between <strong>Short</strong> and <strong>Long</strong> tracks!
     </div>
   </main>
 
@@ -191,67 +192,51 @@
     const ctx = canvas.getContext("2d");
     const scoreEl = document.getElementById("scoreVal");
     const timeEl = document.getElementById("timeVal");
-    const levelBadgeEl = document.getElementById("levelBadge");
+    const lvl1Btn = document.getElementById("lvl1Btn");
+    const lvl2Btn = document.getElementById("lvl2Btn");
     const restartBtn = document.getElementById("restartBtn");
 
     // Logical coordinate space (1000 x 560)
     const W = 1000;
     const H = 560;
-    const FINISH_X = 900;
-    const START_X = 85;
+    const FINISH_X = 925;
+    const START_X = 75;
     const TRAIN_NOSE_OFFSET = 22;
 
     let score = 0;
     let level = 1;
     let level2Unlocked = false;
     let elapsed = 0;
-    let raceState = "running"; // "running" | "decision" | "finished"
-    let activeDecisionIndex = -1;
+    let raceState = "running"; // "running" | "finished"
     let winner = null; // "blue" | "rival" | "tie"
     let tieReplayTimer = 0;
     let lastTime = 0;
     let smokeParticles = [];
-    const continueBtnRect = { x: W / 2 - 80, y: 465, w: 160, h: 38 };
     const retryBtnRect = { x: W / 2 - 150, y: H / 2 + 46, w: 130, h: 34 };
     const nextLevelBtnRect = { x: W / 2 + 10, y: H / 2 + 46, w: 150, h: 34 };
 
-    // Two short-or-long junctions for Blue
-    // Each junction starts in "long" or "short" (start on "long" so player must actively switch!)
-    const junctions = [
-      {
-        id: 1,
-        name: "J1",
-        splitX: 210,
-        mergeX: 460,
-        baseY: 185,
-        longPeakY: 80,   // Longer detour arc
-        shortY: 185,     // Straight short track
-        mode: "long",    // "short" | "long"
-        locked: false,
-        btnRect: { x: 210 - 34, y: 222, w: 68, h: 30 }
-      },
-      {
-        id: 2,
-        name: "J2",
-        splitX: 540,
-        mergeX: 800,
-        baseY: 185,
-        longPeakY: 80,
-        shortY: 185,
-        mode: "long",
-        locked: false,
-        btnRect: { x: 540 - 34, y: 222, w: 68, h: 30 }
+    function makeJunctions(lvl) {
+      if (lvl === 2) {
+        return [
+          { id: 1, name: "J1", splitX: 170, mergeX: 360, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 170 - 34, y: 222, w: 68, h: 30 } },
+          { id: 2, name: "J2", splitX: 430, mergeX: 620, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 430 - 34, y: 222, w: 68, h: 30 } },
+          { id: 3, name: "J3", splitX: 690, mergeX: 880, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 690 - 34, y: 222, w: 68, h: 30 } }
+        ];
       }
-    ];
+      return [
+        { id: 1, name: "J1", splitX: 210, mergeX: 460, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 210 - 34, y: 222, w: 68, h: 30 } },
+        { id: 2, name: "J2", splitX: 540, mergeX: 800, baseY: 185, longPeakY: 80, mode: "long", locked: false, btnRect: { x: 540 - 34, y: 222, w: 68, h: 30 } }
+      ];
+    }
+
+    let junctions = makeJunctions(1);
 
     const blueTrain = {
       x: START_X,
       y: 185,
       baseSpeed: 145, // px/sec along track
-      progressJ1: 0,
-      progressJ2: 0,
-      inJ1: false,
-      inJ2: false,
+      activeJunction: -1,
+      progress: 0,
       angle: 0,
       finished: false,
       finishTime: 0
@@ -286,31 +271,23 @@
       }
       elapsed = 0;
       raceState = "running";
-      activeDecisionIndex = -1;
       winner = null;
       tieReplayTimer = 0;
       smokeParticles = [];
 
-      junctions[0].mode = "long";
-      junctions[0].locked = false;
-      junctions[1].mode = "long";
-      junctions[1].locked = false;
+      junctions = makeJunctions(level);
 
       blueTrain.x = START_X;
       blueTrain.y = 185;
-      blueTrain.inJ1 = false;
-      blueTrain.inJ2 = false;
-      blueTrain.progressJ1 = 0;
-      blueTrain.progressJ2 = 0;
+      blueTrain.activeJunction = -1;
+      blueTrain.progress = 0;
       blueTrain.angle = 0;
       blueTrain.finished = false;
       blueTrain.finishTime = 0;
 
       rivalTrain.x = START_X;
       rivalTrain.y = 385;
-      // Level 1: 124 px/s (~6.40s) — 2 detours (~7.40s) always loses; 2 short (~5.47s) wins
-      // Level 2: 136 px/s (~5.83s) — requires both short tracks to win
-      rivalTrain.speed = level === 2 ? 136 : 124;
+      rivalTrain.speed = level === 2 ? 132 : 124;
       rivalTrain.angle = 0;
       rivalTrain.finished = false;
       rivalTrain.finishTime = 0;
@@ -321,35 +298,29 @@
     function updateHUD() {
       scoreEl.textContent = score;
       timeEl.textContent = elapsed.toFixed(1) + "s";
-      levelBadgeEl.textContent = level === 2 ? "Level 2 (Fast Rival)" : "Level 1";
+      lvl1Btn.style.opacity = level === 1 ? "1" : "0.55";
+      lvl2Btn.style.opacity = level === 2 ? "1" : level2Unlocked ? "0.8" : "0.4";
+      lvl2Btn.textContent = level2Unlocked ? "Level 2" : "Level 2 🔒";
     }
 
     function toggleJunction(index) {
-      if (raceState !== "running" && raceState !== "decision") return;
+      if (raceState !== "running") return;
       const j = junctions[index];
       if (!j || j.locked) return;
       j.mode = j.mode === "short" ? "long" : "short";
     }
 
-    function continueFromDecision() {
-      if (raceState !== "decision") return;
-      if (activeDecisionIndex >= 0) {
-        junctions[activeDecisionIndex].locked = true;
-      }
-      activeDecisionIndex = -1;
-      raceState = "running";
-    }
-
-    // Input: Keyboard
+    // Input: Keyboard (keys 1, 2, 3, R)
     window.addEventListener("keydown", (e) => {
       if (e.key === "1") toggleJunction(0);
       else if (e.key === "2") toggleJunction(1);
-      else if (e.key === " " || e.key === "Enter") {
-        if (raceState === "decision") {
-          e.preventDefault();
-          continueFromDecision();
-        }
-      } else if (e.key.toLowerCase() === "r") resetRace(true);
+      else if (e.key === "3") toggleJunction(2);
+      else if (e.key.toLowerCase() === "r") resetRace(true, level);
+    });
+
+    lvl1Btn.addEventListener("click", () => resetRace(true, 1));
+    lvl2Btn.addEventListener("click", () => {
+      if (level2Unlocked) resetRace(true, 2);
     });
 
     // Input: Canvas click
@@ -427,69 +398,40 @@
       if (raceState === "running") {
         elapsed += dt;
 
-        // Update Blue Train
+        // Update Blue Train (no pauses; both trains move continuously)
         if (!blueTrain.finished) {
-          const j1 = junctions[0];
-          const j2 = junctions[1];
-
-          // Check entering J1: freeze both trains and clock at decision until Continue
-          if (!blueTrain.inJ1 && !j1.locked && blueTrain.x >= j1.splitX && blueTrain.x < j1.mergeX) {
-            blueTrain.x = j1.splitX;
-            blueTrain.inJ1 = true;
-            raceState = "decision";
-            activeDecisionIndex = 0;
-            updateHUD();
-            return;
-          }
-
-          // Check entering J2: freeze both trains and clock at decision until Continue
-          if (!blueTrain.inJ2 && !j2.locked && blueTrain.x >= j2.splitX && blueTrain.x < j2.mergeX) {
-            blueTrain.x = j2.splitX;
-            blueTrain.inJ2 = true;
-            raceState = "decision";
-            activeDecisionIndex = 1;
-            updateHUD();
-            return;
-          }
-
-          if (blueTrain.inJ1 && blueTrain.x < j1.mergeX) {
-            if (j1.mode === "short") {
-              blueTrain.x += blueTrain.baseSpeed * dt;
-              blueTrain.y = j1.baseY;
-              blueTrain.angle = 0;
-            } else {
-              // Long route has ~1.55x path length
-              const span = j1.mergeX - j1.splitX;
-              const longFactor = 1.55;
-              blueTrain.progressJ1 += (blueTrain.baseSpeed * dt) / (span * longFactor);
-              if (blueTrain.progressJ1 >= 1) {
-                blueTrain.x = j1.mergeX;
-                blueTrain.y = j1.baseY;
-                blueTrain.angle = 0;
-                blueTrain.inJ1 = false;
-              } else {
-                const pos = getLongArcPos(j1, blueTrain.progressJ1);
-                blueTrain.x = pos.x;
-                blueTrain.y = pos.y;
-                blueTrain.angle = pos.angle;
+          if (blueTrain.activeJunction === -1) {
+            for (let i = 0; i < junctions.length; i++) {
+              const j = junctions[i];
+              if (!j.locked && blueTrain.x >= j.splitX && blueTrain.x < j.mergeX) {
+                blueTrain.activeJunction = i;
+                blueTrain.progress = 0;
+                j.locked = true;
+                break;
               }
             }
-          } else if (blueTrain.inJ2 && blueTrain.x < j2.mergeX) {
-            if (j2.mode === "short") {
+          }
+
+          if (blueTrain.activeJunction !== -1) {
+            const j = junctions[blueTrain.activeJunction];
+            if (j.mode === "short") {
               blueTrain.x += blueTrain.baseSpeed * dt;
-              blueTrain.y = j2.baseY;
+              blueTrain.y = j.baseY;
               blueTrain.angle = 0;
+              if (blueTrain.x >= j.mergeX) {
+                blueTrain.activeJunction = -1;
+              }
             } else {
-              const span = j2.mergeX - j2.splitX;
+              const span = j.mergeX - j.splitX;
               const longFactor = 1.55;
-              blueTrain.progressJ2 += (blueTrain.baseSpeed * dt) / (span * longFactor);
-              if (blueTrain.progressJ2 >= 1) {
-                blueTrain.x = j2.mergeX;
-                blueTrain.y = j2.baseY;
+              blueTrain.progress += (blueTrain.baseSpeed * dt) / (span * longFactor);
+              if (blueTrain.progress >= 1) {
+                blueTrain.x = j.mergeX;
+                blueTrain.y = j.baseY;
                 blueTrain.angle = 0;
-                blueTrain.inJ2 = false;
+                blueTrain.activeJunction = -1;
               } else {
-                const pos = getLongArcPos(j2, blueTrain.progressJ2);
+                const pos = getLongArcPos(j, blueTrain.progress);
                 blueTrain.x = pos.x;
                 blueTrain.y = pos.y;
                 blueTrain.angle = pos.angle;
@@ -762,16 +704,15 @@
         ctx.stroke();
       }
 
-      // Draw Blue Track + Two Junctions
-      const j1 = junctions[0];
-      const j2 = junctions[1];
-      drawTrackSegment(45, 185, j1.splitX, 185, true, "#38bdf8");
-      drawLongArcTrack(j1, j1.mode === "long");
-      drawTrackSegment(j1.splitX, 185, j1.mergeX, 185, j1.mode === "short", "#38bdf8");
-      drawTrackSegment(j1.mergeX, 185, j2.splitX, 185, true, "#38bdf8");
-      drawLongArcTrack(j2, j2.mode === "long");
-      drawTrackSegment(j2.splitX, 185, j2.mergeX, 185, j2.mode === "short", "#38bdf8");
-      drawTrackSegment(j2.mergeX, 185, 955, 185, true, "#38bdf8");
+      // Draw Blue Track + Turnouts (2 in Level 1, 3 in Level 2)
+      let prevX = 45;
+      for (const j of junctions) {
+        drawTrackSegment(prevX, 185, j.splitX, 185, true, "#38bdf8");
+        drawLongArcTrack(j, j.mode === "long");
+        drawTrackSegment(j.splitX, 185, j.mergeX, 185, j.mode === "short", "#38bdf8");
+        prevX = j.mergeX;
+      }
+      drawTrackSegment(prevX, 185, 955, 185, true, "#38bdf8");
 
       // Draw Rival Track
       drawTrackSegment(45, 385, 955, 385, true, "#fb7185");
@@ -780,8 +721,9 @@
       drawSharedFinishStripe();
 
       // Junction UI
-      drawJunctionUI(j1);
-      drawJunctionUI(j2);
+      for (const j of junctions) {
+        drawJunctionUI(j);
+      }
 
       // Smoke particles
       for (const p of smokeParticles) {
@@ -794,39 +736,6 @@
       // Trains
       drawTrain(blueTrain.x, blueTrain.y, blueTrain.angle, "#38bdf8", "#0284c7", "BLUE");
       drawTrain(rivalTrain.x, rivalTrain.y, rivalTrain.angle, "#fb7185", "#e11d48", "RIVAL");
-
-      // Decision Freeze Overlay & Continue Button
-      if (raceState === "decision") {
-        const j = junctions[activeDecisionIndex];
-        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-        ctx.beginPath();
-        ctx.roundRect(W / 2 - 220, 412, 440, 102, 12);
-        ctx.fill();
-        ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.fillStyle = "#facc15";
-        ctx.font = "bold 16px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(`DECISION AT ${j.name}: ${j.mode.toUpperCase()} TRACK`, W / 2, 436);
-
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "13px system-ui, sans-serif";
-        ctx.fillText("Clock & trains paused (no penalty) — Press 1 / 2 or click lever", W / 2, 454);
-
-        const cb = continueBtnRect;
-        ctx.fillStyle = "#38bdf8";
-        ctx.beginPath();
-        ctx.roundRect(cb.x, cb.y, cb.w, cb.h, 8);
-        ctx.fill();
-
-        ctx.fillStyle = "#0f172a";
-        ctx.font = "bold 14px system-ui, sans-serif";
-        ctx.textBaseline = "middle";
-        ctx.fillText("Continue (Space)", cb.x + cb.w / 2, cb.y + cb.h / 2);
-        ctx.textBaseline = "alphabetic";
-      }
 
       // Result Banner
       if (raceState === "finished") {
