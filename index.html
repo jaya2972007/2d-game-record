@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Train Switch Race</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --blue: #38bdf8;
+      --red: #fb7185;
+      --accent: #facc15;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      height: 60px;
+      background: var(--panel);
+      border-bottom: 1px solid #334155;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--blue);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .hud {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .stat {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.15;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 1.2rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    button {
+      background: #334155;
+      color: var(--text);
+      border: 1px solid #475569;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    button:hover {
+      background: #475569;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.primary {
+      background: var(--blue);
+      color: #0f172a;
+      border-color: #7dd3fc;
+    }
+
+    button.primary:hover {
+      background: #7dd3fc;
+    }
+
+    main {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      max-width: 1200px;
+      max-height: 680px;
+      background: #131c31;
+      border-radius: 14px;
+      border: 1px solid #293548;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .controls-hint {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #334155;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .controls-hint strong {
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span>🚂 Train Switch Race</span>
+      <span class="badge">Blue vs Rival</span>
+    </div>
+    <div class="hud">
+      <div class="stat">
+        <span class="stat-label">Score</span>
+        <span class="stat-value" id="scoreVal">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Time</span>
+        <span class="stat-value" id="timeVal">0.0s</span>
+      </div>
+      <button id="restartBtn" class="primary">Restart (R)</button>
+    </div>
+  </header>
+
+  <main>
+    <canvas id="gameCanvas"></canvas>
+    <div class="controls-hint">
+      Click <strong>Junction 1</strong> or <strong>Junction 2</strong> (or press <strong>1</strong> / <strong>2</strong>) to switch Blue between <strong>Short</strong> and <strong>Long</strong> tracks!
+    </div>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("scoreVal");
+    const timeEl = document.getElementById("timeVal");
+    const restartBtn = document.getElementById("restartBtn");
+
+    // Logical coordinate space (1000 x 560)
+    const W = 1000;
+    const H = 560;
+    const FINISH_X = 900;
+    const START_X = 85;
+
+    let score = 0;
+    let elapsed = 0;
+    let raceState = "running"; // "running" | "finished"
+    let winner = null; // "blue" | "rival" | "tie"
+    let lastTime = 0;
+    let smokeParticles = [];
+
+    // Two short-or-long junctions for Blue
+    // Each junction starts in "long" or "short" (start on "long" so player must actively switch!)
+    const junctions = [
+      {
+        id: 1,
+        name: "J1",
+        splitX: 210,
+        mergeX: 460,
+        baseY: 185,
+        longPeakY: 80,   // Longer detour arc
+        shortY: 185,     // Straight short track
+        mode: "long",    // "short" | "long"
+        locked: false,
+        btnRect: { x: 210 - 34, y: 222, w: 68, h: 30 }
+      },
+      {
+        id: 2,
+        name: "J2",
+        splitX: 540,
+        mergeX: 800,
+        baseY: 185,
+        longPeakY: 80,
+        shortY: 185,
+        mode: "long",
+        locked: false,
+        btnRect: { x: 540 - 34, y: 222, w: 68, h: 30 }
+      }
+    ];
+
+    const blueTrain = {
+      x: START_X,
+      y: 185,
+      baseSpeed: 145, // px/sec along track
+      progressJ1: 0,
+      progressJ2: 0,
+      inJ1: false,
+      inJ2: false,
+      angle: 0,
+      finished: false,
+      finishTime: 0
+    };
+
+    const rivalTrain = {
+      x: START_X,
+      y: 385,
+      speed: 126, // Steady rival pace: Blue wins if it takes at least 1-2 short junctions
+      angle: 0,
+      finished: false,
+      finishTime: 0
+    };
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+    }
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function resetRace(keepScore = true) {
+      if (!keepScore) score = 0;
+      elapsed = 0;
+      raceState = "running";
+      winner = null;
+      smokeParticles = [];
+
+      junctions[0].mode = "long";
+      junctions[0].locked = false;
+      junctions[1].mode = "long";
+      junctions[1].locked = false;
+
+      blueTrain.x = START_X;
+      blueTrain.y = 185;
+      blueTrain.inJ1 = false;
+      blueTrain.inJ2 = false;
+      blueTrain.progressJ1 = 0;
+      blueTrain.progressJ2 = 0;
+      blueTrain.angle = 0;
+      blueTrain.finished = false;
+      blueTrain.finishTime = 0;
+
+      rivalTrain.x = START_X;
+      rivalTrain.y = 385;
+      rivalTrain.speed = 122 + Math.random() * 10;
+      rivalTrain.angle = 0;
+      rivalTrain.finished = false;
+      rivalTrain.finishTime = 0;
+
+      updateHUD();
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = score;
+      timeEl.textContent = elapsed.toFixed(1) + "s";
+    }
+
+    function toggleJunction(index) {
+      if (raceState !== "running") return;
+      const j = junctions[index];
+      if (!j || j.locked) return;
+      j.mode = j.mode === "short" ? "long" : "short";
+    }
+
+    // Input: Keyboard
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "1") toggleJunction(0);
+      else if (e.key === "2") toggleJunction(1);
+      else if (e.key.toLowerCase() === "r") resetRace(true);
+    });
+
+    // Input: Canvas click
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * W;
+      const my = ((e.clientY - rect.top) / rect.height) * H;
+
+      if (raceState === "finished") {
+        resetRace(true);
+        return;
+      }
+
+      for (let i = 0; i < junctions.length; i++) {
+        const b = junctions[i].btnRect;
+        // Generous hit area around the junction button or split
+        if (
+          mx >= b.x - 16 &&
+          mx <= b.x + b.w + 16 &&
+          my >= b.y - 80 &&
+          my <= b.y + b.h + 16
+        ) {
+          toggleJunction(i);
+          return;
+        }
+      }
+    });
+
+    restartBtn.addEventListener("click", () => resetRace(true));
+
+    // Helper: quadratic/sine arc position for Long junction
+    function getLongArcPos(j, t) {
+      const x = j.splitX + (j.mergeX - j.splitX) * t;
+      const y = j.baseY - Math.sin(Math.PI * t) * (j.baseY - j.longPeakY);
+      const dx = j.mergeX - j.splitX;
+      const dy = -Math.cos(Math.PI * t) * Math.PI * (j.baseY - j.longPeakY);
+      const angle = Math.atan2(dy, dx);
+      return { x, y, angle };
+    }
+
+    function spawnSmoke(x, y, color) {
+      if (Math.random() > 0.35) return;
+      smokeParticles.push({
+        x: x - 10,
+        y: y - 10,
+        vx: -20 - Math.random() * 15,
+        vy: -15 - Math.random() * 20,
+        r: 4 + Math.random() * 5,
+        alpha: 0.7,
+        color
+      });
+    }
+
+    function update(dt) {
+      if (raceState === "running") {
+        elapsed += dt;
+
+        // Update Blue Train
+        if (!blueTrain.finished) {
+          const j1 = junctions[0];
+          const j2 = junctions[1];
+
+          // Check entering J1
+          if (!blueTrain.inJ1 && blueTrain.x >= j1.splitX && blueTrain.x < j1.mergeX) {
+            blueTrain.inJ1 = true;
+            j1.locked = true;
+          }
+
+          // Check entering J2
+          if (!blueTrain.inJ2 && blueTrain.x >= j2.splitX && blueTrain.x < j2.mergeX) {
+            blueTrain.inJ2 = true;
+            j2.locked = true;
+          }
+
+          if (blueTrain.inJ1 && blueTrain.x < j1.mergeX) {
+            if (j1.mode === "short") {
+              blueTrain.x += blueTrain.baseSpeed * dt;
+              blueTrain.y = j1.baseY;
+              blueTrain.angle = 0;
+            } else {
+              // Long route has ~1.55x path length
+              const span = j1.mergeX - j1.splitX;
+              const longFactor = 1.55;
+              blueTrain.progressJ1 += (blueTrain.baseSpeed * dt) / (span * longFactor);
+              if (blueTrain.progressJ1 >= 1) {
+                blueTrain.x = j1.mergeX;
+                blueTrain.y = j1.baseY;
+                blueTrain.angle = 0;
+                blueTrain.inJ1 = false;
+              } else {
+                const pos = getLongArcPos(j1, blueTrain.progressJ1);
+                blueTrain.x = pos.x;
+                blueTrain.y = pos.y;
+                blueTrain.angle = pos.angle;
+              }
+            }
+          } else if (blueTrain.inJ2 && blueTrain.x < j2.mergeX) {
+            if (j2.mode === "short") {
+              blueTrain.x += blueTrain.baseSpeed * dt;
+              blueTrain.y = j2.baseY;
+              blueTrain.angle = 0;
+            } else {
+              const span = j2.mergeX - j2.splitX;
+              const longFactor = 1.55;
+              blueTrain.progressJ2 += (blueTrain.baseSpeed * dt) / (span * longFactor);
+              if (blueTrain.progressJ2 >= 1) {
+                blueTrain.x = j2.mergeX;
+                blueTrain.y = j2.baseY;
+                blueTrain.angle = 0;
+                blueTrain.inJ2 = false;
+              } else {
+                const pos = getLongArcPos(j2, blueTrain.progressJ2);
+                blueTrain.x = pos.x;
+                blueTrain.y = pos.y;
+                blueTrain.angle = pos.angle;
+              }
+            }
+          } else {
+            blueTrain.x += blueTrain.baseSpeed * dt;
+            blueTrain.y = 185;
+            blueTrain.angle = 0;
+          }
+
+          spawnSmoke(blueTrain.x, blueTrain.y, "rgba(186, 230, 253, ");
+
+          if (blueTrain.x >= FINISH_X) {
+            blueTrain.x = FINISH_X;
+            blueTrain.finished = true;
+            blueTrain.finishTime = elapsed;
+          }
+        }
+
+        // Update Rival Train
+        if (!rivalTrain.finished) {
+          rivalTrain.x += rivalTrain.speed * dt;
+          spawnSmoke(rivalTrain.x, rivalTrain.y, "rgba(254, 205, 211, ");
+          if (rivalTrain.x >= FINISH_X) {
+            rivalTrain.x = FINISH_X;
+            rivalTrain.finished = true;
+            rivalTrain.finishTime = elapsed;
+          }
+        }
+
+        // Check race completion
+        if (blueTrain.finished || rivalTrain.finished) {
+          if (blueTrain.finished && rivalTrain.finished) {
+            winner = "tie";
+            score += 50;
+          } else if (blueTrain.finished) {
+            winner = "blue";
+            const timeBonus = Math.max(10, Math.round((10 - elapsed) * 15));
+            score += 100 + timeBonus;
+          } else {
+            winner = "rival";
+          }
+          raceState = "finished";
+        }
+
+        updateHUD();
+      }
+
+      // Update smoke
+      for (let i = smokeParticles.length - 1; i >= 0; i--) {
+        const p = smokeParticles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.r += 8 * dt;
+        p.alpha -= 0.9 * dt;
+        if (p.alpha <= 0) smokeParticles.splice(i, 1);
+      }
+    }
+
+    function drawTrackSegment(x1, y1, x2, y2, active = true, color = "#64748b") {
+      ctx.save();
+      ctx.strokeStyle = active ? "#334155" : "#1e293b";
+      ctx.lineWidth = 14;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Ties
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.floor(dist / 18);
+      ctx.strokeStyle = active ? "#475569" : "#263244";
+      ctx.lineWidth = 3;
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const tx = x1 + (x2 - x1) * t;
+        const ty = y1 + (y2 - y1) * t;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - 9);
+        ctx.lineTo(tx, ty + 9);
+        ctx.stroke();
+      }
+
+      // Rails
+      ctx.strokeStyle = active ? color : "#334155";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - 5);
+      ctx.lineTo(x2, y2 - 5);
+      ctx.moveTo(x1, y1 + 5);
+      ctx.lineTo(x2, y2 + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawLongArcTrack(j, active) {
+      ctx.save();
+      const steps = 28;
+      ctx.strokeStyle = active ? "#334155" : "#1e293b";
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const p = getLongArcPos(j, i / steps);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = active ? "#38bdf8" : "#334155";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const p = getLongArcPos(j, i / steps);
+        if (i === 0) ctx.moveTo(p.x, p.y - 4);
+        else ctx.lineTo(p.x, p.y - 4);
+      }
+      ctx.stroke();
+
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const p = getLongArcPos(j, i / steps);
+        if (i === 0) ctx.moveTo(p.x, p.y + 4);
+        else ctx.lineTo(p.x, p.y + 4);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawSharedFinishStripe() {
+      const x = FINISH_X;
+      const topY = 120;
+      const botY = 440;
+      const squareSize = 12;
+      const cols = 2;
+      const rows = Math.ceil((botY - topY) / squareSize);
+
+      ctx.save();
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? "#f8fafc" : "#0f172a";
+          ctx.fillRect(x - squareSize + c * squareSize, topY + r * squareSize, squareSize, squareSize);
+        }
+      }
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - squareSize, topY, squareSize * 2, rows * squareSize);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("FINISH", x, topY - 10);
+      ctx.restore();
+    }
+
+    function drawJunctionUI(j) {
+      const isShort = j.mode === "short";
+      const b = j.btnRect;
+
+      // Split node indicator
+      ctx.save();
+      ctx.fillStyle = isShort ? "#22c55e" : "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(j.splitX, j.baseY, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Label above arc
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("LONG", (j.splitX + j.mergeX) / 2, j.longPeakY - 14);
+      ctx.fillText("SHORT", (j.splitX + j.mergeX) / 2, j.baseY + 22);
+
+      // Toggle Button
+      ctx.fillStyle = j.locked ? "#1e293b" : isShort ? "#16a34a" : "#d97706";
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = j.locked ? "#334155" : "#f8fafc";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = j.locked ? "#64748b" : "#ffffff";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${j.name}: ${j.mode.toUpperCase()}`, b.x + b.w / 2, b.y + b.h / 2);
+      ctx.restore();
+    }
+
+    function drawTrain(x, y, angle, bodyColor, trimColor, label) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+
+      // Shadow
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.roundRect(-24, -12, 48, 28, 6);
+      ctx.fill();
+
+      // Body
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.roundRect(-24, -14, 46, 28, 6);
+      ctx.fill();
+
+      // Cab / roof
+      ctx.fillStyle = trimColor;
+      ctx.beginPath();
+      ctx.roundRect(-20, -10, 18, 20, 4);
+      ctx.fill();
+
+      // Front nose / headlight
+      ctx.fillStyle = "#fef08a";
+      ctx.beginPath();
+      ctx.arc(20, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, 6, 0);
+
+      ctx.restore();
+    }
+
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      ctx.save();
+      ctx.scale(canvas.width / W, canvas.height / H);
+
+      // Clear background
+      ctx.fillStyle = "#131c31";
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle grid
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.05)";
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 40) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, H);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy < H; gy += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(W, gy);
+        ctx.stroke();
+      }
+
+      // Draw Blue Track + Two Junctions
+      const j1 = junctions[0];
+      const j2 = junctions[1];
+      drawTrackSegment(45, 185, j1.splitX, 185, true, "#38bdf8");
+      drawLongArcTrack(j1, j1.mode === "long");
+      drawTrackSegment(j1.splitX, 185, j1.mergeX, 185, j1.mode === "short", "#38bdf8");
+      drawTrackSegment(j1.mergeX, 185, j2.splitX, 185, true, "#38bdf8");
+      drawLongArcTrack(j2, j2.mode === "long");
+      drawTrackSegment(j2.splitX, 185, j2.mergeX, 185, j2.mode === "short", "#38bdf8");
+      drawTrackSegment(j2.mergeX, 185, 955, 185, true, "#38bdf8");
+
+      // Draw Rival Track
+      drawTrackSegment(45, 385, 955, 385, true, "#fb7185");
+
+      // Shared Finish Stripe
+      drawSharedFinishStripe();
+
+      // Junction UI
+      drawJunctionUI(j1);
+      drawJunctionUI(j2);
+
+      // Smoke particles
+      for (const p of smokeParticles) {
+        ctx.fillStyle = p.color + p.alpha + ")";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Trains
+      drawTrain(blueTrain.x, blueTrain.y, blueTrain.angle, "#38bdf8", "#0284c7", "BLUE");
+      drawTrain(rivalTrain.x, rivalTrain.y, rivalTrain.angle, "#fb7185", "#e11d48", "RIVAL");
+
+      // Result Banner
+      if (raceState === "finished") {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 200, H / 2 - 65, 400, 130, 14);
+        ctx.fill();
+        ctx.strokeStyle = winner === "blue" ? "#38bdf8" : winner === "rival" ? "#fb7185" : "#facc15";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 28px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        const msg =
+          winner === "blue"
+            ? "BLUE WINS! 🏆"
+            : winner === "rival"
+            ? "RIVAL WINS! 🚂"
+            : "PHOTO FINISH TIE!";
+        ctx.fillText(msg, W / 2, H / 2 - 14);
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "15px system-ui, sans-serif";
+        ctx.fillText(`Time: ${elapsed.toFixed(2)}s  •  Click anywhere or press R to race again`, W / 2, H / 2 + 26);
+      }
+
+      ctx.restore();
+    }
+
+    function loop(timestamp) {
+      if (!lastTime) lastTime = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+      lastTime = timestamp;
+
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    resetRace(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
