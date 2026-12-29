@@ -228,7 +228,7 @@
           { id: 1, name: "J1", splitX: 135, mergeX: 285, baseY: 185, longPeakY: 85, mode: "long", locked: false, btnRect: { x: 135 - 32, y: 222, w: 64, h: 30 } },
           { id: 2, name: "J2", splitX: 335, mergeX: 485, baseY: 185, longPeakY: 85, mode: "long", locked: false, btnRect: { x: 335 - 32, y: 222, w: 64, h: 30 } },
           { id: 3, name: "J3", splitX: 535, mergeX: 685, baseY: 185, longPeakY: 85, mode: "long", locked: false, btnRect: { x: 535 - 32, y: 222, w: 64, h: 30 } },
-          { id: 4, name: "J4", splitX: 735, mergeX: 885, baseY: 185, longPeakY: 85, mode: "long", locked: false, btnRect: { x: 735 - 32, y: 222, w: 64, h: 30 } }
+          { id: 4, name: "J4", splitX: 735, mergeX: 885, baseY: 185, longPeakY: 85, mode: "short", locked: false, btnRect: { x: 735 - 32, y: 222, w: 64, h: 30 } }
         ];
       }
       if (lvl >= 2) {
@@ -340,12 +340,13 @@
       if (!j || j.locked) return;
       j.mode = j.mode === "short" ? "long" : "short";
 
-      // Level 4: switches 2 (index 1) and 4 (index 3) are linked by a cable
+      // Level 4: switches 2 (index 1) and 4 (index 3) are linked in opposite directions;
+      // if one is already locked/occupied, the future point still toggles freely.
       if (level === 4 && (index === 1 || index === 3)) {
         const partnerIdx = index === 1 ? 3 : 1;
         const partner = junctions[partnerIdx];
         if (partner && !partner.locked) {
-          partner.mode = j.mode;
+          partner.mode = j.mode === "short" ? "long" : "short";
         }
       }
     }
