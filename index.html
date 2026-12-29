@@ -843,9 +843,43 @@
       ctx.save();
       ctx.scale(canvas.width / W, canvas.height / H);
 
-      // Clear background
-      ctx.fillStyle = "#131c31";
+      // Clear background (Night Station theme for Level 5)
+      ctx.fillStyle = level === 5 ? "#070b14" : "#131c31";
       ctx.fillRect(0, 0, W, H);
+
+      if (level === 5) {
+        // Night Station atmosphere: subtle stars & warm station platform lamps
+        ctx.fillStyle = "rgba(248, 250, 252, 0.35)";
+        for (let sx = 40; sx < W; sx += 95) {
+          ctx.fillRect(sx, 18 + ((sx * 7) % 35), 2, 2);
+        }
+
+        // Station platform canopy at start
+        ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(22, 118, 72, 290, 8);
+        ctx.fill();
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "bold 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("NIGHT", 58, 134);
+        ctx.fillText("STATION", 58, 146);
+
+        // Warm overhead lamp glows
+        for (const lx of [135, 335, 535, 735]) {
+          const grad = ctx.createRadialGradient(lx, 185, 4, lx, 185, 70);
+          grad.addColorStop(0, "rgba(251, 191, 36, 0.14)");
+          grad.addColorStop(1, "rgba(251, 191, 36, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, 185, 70, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
 
       // Subtle grid
       ctx.strokeStyle = "rgba(148, 163, 184, 0.05)";
